@@ -4,6 +4,8 @@ A library for [Processing](https://processing.org) that finds the calm place in 
 
 Put a headline on a photo and it usually lands on a face, a tree or a bright cloud. CalmSpot looks at the picture first. It finds the quietest place that is large enough for your words, picks the colour that reads best there, and measures the contrast. In a moving sketch the words step aside when something gets in their way.
 
+![Two words walk around in a sky. A swarm of paper lanterns comes close, the words step aside, and change from white to black as the day begins.](pictures/make-way.webp)
+
 ```java
 import ai.imagera.calmspot.*;
 
@@ -32,8 +34,10 @@ With Processing 4.4 or newer this link does the same: `pde://https://github.com/
 ## Examples
 
 - **Poster**: four pictures, one headline each. Nobody told the words where to stand or what colour to have.
-- **MakeWay**: a swarm of paper lanterns drifts through a day and a night. The words walk away from it and change from white to black when the sky gets light. Move the mouse and try to catch them.
-- **CalmMap**: the picture as the library sees it. Hold the mouse button.
+- **MakeWay**: the moving picture above. The swarm follows your mouse, so try to catch the words.
+- **CalmMap**: a picture as the library sees it. Hold the mouse button.
+
+![Four posters: a woman under a street lamp, a stone head with moss, the Earth, an owl. Each has a headline and a small second line in a quiet corner.](pictures/posters.jpg)
 
 ## Commands
 
@@ -69,7 +73,7 @@ The full reference is in the download, in the folder `reference`.
 
 ## How it decides
 
-The canvas is cut into squares, about a third of a letter high. For each square the library knows how light it is, how far its pixels stray from that, and how much changes from one pixel to the next. A place counts by the worst square under and right around the words, because one bright cloud behind one letter is enough to lose the word. Among the places that can be read, the calmest wins.
+The canvas is cut into squares, about a third of a letter high. For each square the library knows how light it is, how far its pixels stray from that, and how much the colour changes from one pixel to the next. A place counts by the worst square under and right around the words, because one bright cloud behind one letter is enough to lose the word. Among the places that can be read, the calmest wins.
 
 A picture of 1920 x 1080 pixels takes about 10 ms on a laptop, so there is time for it in every frame.
 
@@ -77,7 +81,7 @@ It does not know what is in the picture. A calm cheek is as good as a calm sky t
 
 ## Tested
 
-Processing 4.5.8 on Linux (x64), macOS (Apple silicon) and Windows (x64), with the default renderer and P2D. [The tests](https://github.com/alexadams6ix/calmspot/actions) install the download, run every example and check a sketch that reads its own canvas back. P3D and FX2D are not tested.
+Processing 4.5.8 on Linux (x64), macOS (Apple silicon) and Windows (x64), and Processing 4.0 and 4.3 on Linux. The default renderer everywhere, P2D on Linux and macOS. [The tests](https://github.com/alexadams6ix/calmspot/actions) install the download, run every example and check a sketch that reads its own canvas back. P3D and FX2D are not tested.
 
 No other libraries needed. To build it yourself, run `./build.sh` with a JDK from 17 on.
 

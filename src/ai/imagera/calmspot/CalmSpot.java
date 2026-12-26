@@ -134,7 +134,7 @@ public class CalmSpot {
     float unit = unit(canvas, light);
     float air = air(canvas);
     Light.Wish wish = wish(canvas, light, width, height, air);
-    if (walking && Float.isNaN(aimX)) wish = near(wish, (nowX + width / 2) / unit, (nowY + height / 2) / unit);
+    if (walking && Float.isNaN(aimX)) wish = near(wish, (nowX + width / 2) / unit, (nowY + height / 2) / unit, 0.2f);
     Light.Place best = light.best(wish);
     if (!walking) {
       if (best != null) {
@@ -302,11 +302,11 @@ public class CalmSpot {
     Light.Wish wish = new Light.Wish(Math.max(1, (int) Math.ceil(wide / unit)), Math.max(1, (int) Math.ceil(tall / unit)), first, first,
         Math.max(0, (int) Math.floor((picture.width - edge - wide) / unit)), Math.max(0, (int) Math.floor((picture.height - edge - tall) / unit)),
         lights, ENOUGH, areas, 0, 0, 0);
-    return Float.isNaN(aimX) ? wish : near(wish, aimX / unit, aimY / unit);
+    return Float.isNaN(aimX) ? wish : near(wish, aimX / unit, aimY / unit, 0.6f);
   }
 
-  private static Light.Wish near(Light.Wish wish, float col, float row) {
-    return new Light.Wish(wish.width(), wish.height(), wish.left(), wish.top(), wish.right(), wish.bottom(), wish.inks(), wish.needed(), wish.shut(), col, row, 0.6f);
+  private static Light.Wish near(Light.Wish wish, float col, float row, float pull) {
+    return new Light.Wish(wish.width(), wish.height(), wish.left(), wish.top(), wish.right(), wish.bottom(), wish.inks(), wish.needed(), wish.shut(), col, row, pull);
   }
 
   private Spot spot(Light light, Light.Wish wish, Light.Place place, float x, float y, float width, float height) {

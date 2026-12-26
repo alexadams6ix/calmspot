@@ -32,9 +32,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, version: 4.5.8, revision: 1436, file: linux-x64-portable }
-          - { os: macos-latest, version: 4.5.8, revision: 1436, file: macos-aarch64-portable }
-          - { os: windows-latest, version: 4.5.8, revision: 1436, file: windows-x64-portable }
+          - { os: ubuntu-latest, version: 4.5.8, file: processing-1436-4.5.8/processing-4.5.8-linux-x64-portable.zip, renderers: JAVA2D P2D }
+          - { os: ubuntu-latest, version: '4.3', file: processing-1293-4.3/processing-4.3-linux-x64.tgz, renderers: JAVA2D P2D }
+          - { os: ubuntu-latest, version: '4.0', file: processing-1285-4.0/processing-4.0-linux-x64.tgz, renderers: JAVA2D P2D }
+          - { os: macos-latest, version: 4.5.8, file: processing-1436-4.5.8/processing-4.5.8-macos-aarch64-portable.zip, renderers: JAVA2D P2D }
+          - { os: windows-latest, version: 4.5.8, file: processing-1436-4.5.8/processing-4.5.8-windows-x64-portable.zip, renderers: JAVA2D } # no graphics card there
+    name: Processing ${{ matrix.version }}, ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -48,22 +51,26 @@ jobs:
           path: build
       - name: Get Processing
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/processing.zip" "https://github.com/processing/processing4/releases/download/processing-${{ matrix.revision }}-${{ matrix.version }}/processing-${{ matrix.version }}-${{ matrix.file }}.zip"
           mkdir "$RUNNER_TEMP/processing"
-          if command -v unzip > /dev/null; then unzip -q "$RUNNER_TEMP/processing.zip" -d "$RUNNER_TEMP/processing"; else python -m zipfile -e "$RUNNER_TEMP/processing.zip" "$RUNNER_TEMP/processing"; fi
-          find "$RUNNER_TEMP/processing" -maxdepth 4 \( -name Processing -o -name Processing.exe \) -print
+          cd "$RUNNER_TEMP/processing"
+          curl -sSfL -O "https://github.com/processing/processing4/releases/download/${{ matrix.file }}"
+          case "${{ matrix.file }}" in
+            *.tgz) tar -xzf *.tgz ;;
+            *) if command -v unzip > /dev/null; then unzip -q *.zip; else python -m zipfile -e *.zip .; fi ;;
+          esac
       - name: Run it
         run: |
+          cd "$RUNNER_TEMP/processing"
           case "$RUNNER_OS" in
-            Linux) sudo apt-get update -qq; sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null; program=$(find "$RUNNER_TEMP/processing" -path '*bin/Processing' -type f | head -1) ;;
-            macOS) program=$(find "$RUNNER_TEMP/processing" -path '*Contents/MacOS/Processing' -type f | head -1) ;;
-            Windows) program=$(find "$RUNNER_TEMP/processing" -name 'Processing.exe' -type f | head -1) ;;
+            Linux) sudo apt-get update -qq; sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null; program=$(find "$PWD" -type f \( -path '*bin/Processing' -o -name processing-java \) | head -1) ;;
+            macOS) program=$(find "$PWD" -type f -path '*Contents/MacOS/Processing' | head -1) ;;
+            Windows) program=$(find "$PWD" -type f -name Processing.exe | head -1) ;;
           esac
-          tests/in-processing.sh "$program" "$RUNNER_TEMP/work"
+          "$GITHUB_WORKSPACE/tests/in-processing.sh" "$program" "$RUNNER_TEMP/work" "${{ matrix.renderers }}"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: pictures-${{ matrix.os }}
+          name: pictures-${{ matrix.version }}-${{ matrix.os }}
           path: ${{ runner.temp }}/work/shots
 
   release:

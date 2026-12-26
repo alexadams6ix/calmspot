@@ -35,8 +35,8 @@ final class Light {
    */
   private final float[] low;
   private final float[] high;
-  private final double[] tone;
-  private final double[] toneSquared;
+  private final double[][] colour;
+  private final double[][] colourSquared;
   private final double[] stir;
 
   /**
@@ -52,31 +52,34 @@ final class Light {
     rows = Math.max(1, (height + this.side - 1) / this.side);
     low = new float[cols * rows];
     high = new float[cols * rows];
-    float[] tones = new float[cols * rows];
+    float[] reds = new float[cols * rows];
+    float[] greens = new float[cols * rows];
+    float[] blues = new float[cols * rows];
     float[] greys = new float[cols * rows];
     float[] greysSquared = new float[cols * rows];
     float[] stirs = new float[cols * rows];
     int[] count = new int[cols * rows];
-    float[] above = new float[width];
+    int[] above = new int[width];
     for (int y = 0; y < height; y++) {
       int line = y / this.side * cols;
-      float before = 0;
+      int before = 0;
       for (int x = 0; x < width; x++) {
         int pixel = onWhite(pixels[y * width + x]);
         int red = pixel >> 16 & 255;
         int green = pixel >> 8 & 255;
         int blue = pixel & 255;
         int at = line + x / this.side;
-        float now = (0.2126f * red + 0.7152f * green + 0.0722f * blue) / 255f;
         float grey = GREY[(int) ((0.2126f * LINEAR[red] + 0.7152f * LINEAR[green] + 0.0722f * LINEAR[blue]) * 4095 + 0.5f)];
         greys[at] += grey;
         greysSquared[at] += grey * grey;
-        tones[at] += now;
-        if (x > 0) stirs[at] += Math.abs(now - before);
-        if (y > 0) stirs[at] += Math.abs(now - above[x]);
+        reds[at] += red;
+        greens[at] += green;
+        blues[at] += blue;
+        if (x > 0) stirs[at] += change(pixel, before);
+        if (y > 0) stirs[at] += change(pixel, above[x]);
         count[at]++;
-        before = now;
-        above[x] = now;
+        before = pixel;
+        above[x] = pixel;
       }
     }
     for (int at = 0; at < count.length; at++) {
@@ -84,11 +87,13 @@ final class Light {
       float spread = spread(grey, greysSquared[at] / count[at]);
       low[at] = (float) linear(Math.max(0, grey - spread));
       high[at] = (float) linear(Math.min(1, grey + spread));
-      tones[at] /= count[at];
+      reds[at] /= 255f * count[at];
+      greens[at] /= 255f * count[at];
+      blues[at] /= 255f * count[at];
       stirs[at] /= count[at];
     }
-    tone = sums(tones, false);
-    toneSquared = sums(tones, true);
+    colour = new double[][] {sums(reds, false), sums(greens, false), sums(blues, false)};
+    colourSquared = new double[][] {sums(reds, true), sums(greens, true), sums(blues, true)};
     stir = sums(stirs, false);
   }
 
@@ -130,24 +135,18 @@ final class Light {
   }
 
   private Place judge(Wish wish, int col, int row, int width, int height, float darkest, float lightest, int keepInk) {
-    int ink = 0;
-    float contrast = 0;
-    for (int i = 0; i < wish.inks.length; i++) {
-      float here = worst(wish.inks[i], darkest, lightest);
-      if (here > contrast) {
-        contrast = here;
-        ink = i;
-      }
+    int ink = strongest(wish.inks, darkest, lightest);
+    if (keepInk >= 0 && worst(wish.inks[keepInk], darkest, lightest) >= wish.needed) ink = keepInk;
+    if (worst(wish.inks[ink], darkest, lightest) < wish.needed) {
+      // There will be a sheet. The ink that suits most of the ground needs the quietest one: white in a dark picture, even
+      // when a lamp shines in.
+      float ground = average(col, row, width, height);
+      ink = keepInk >= 0 && worst(wish.inks[keepInk], ground, ground) >= 3 ? keepInk : strongest(wish.inks, ground, ground);
     }
-    if (keepInk >= 0 && keepInk < wish.inks.length) {
-      float kept = worst(wish.inks[keepInk], darkest, lightest);
-      if (kept >= wish.needed) {
-        contrast = kept;
-        ink = keepInk;
-      }
-    }
+    float contrast = worst(wish.inks[ink], darkest, lightest);
     float busy = busy(col, row, width, height);
-    float score = (contrast >= wish.needed ? 1 : 0) + 0.5f * Math.min(contrast, 7) / 7 + 0.5f * (1 - busy);
+    // Readable comes first. Then a calm ground counts for more than contrast nobody needs.
+    float score = (contrast >= wish.needed ? 1 : 0) + 0.3f * Math.min(contrast, 7) / 7 + 0.7f * (1 - busy);
     if (wish.pull > 0) {
       double away = Math.hypot(col + width / 2f - wish.aimCol, row + height / 2f - wish.aimRow) / Math.hypot(cols, rows);
       score -= wish.pull * (float) away;
@@ -155,12 +154,27 @@ final class Light {
     return new Place(col, row, ink, contrast, busy, darkest, lightest, score);
   }
 
+  private static int strongest(float[] inks, float darkest, float lightest) {
+    int best = 0;
+    for (int i = 1; i < inks.length; i++) if (worst(inks[i], darkest, lightest) > worst(inks[best], darkest, lightest)) best = i;
+    return best;
+  }
+
+  private float average(int col, int row, int width, int height) {
+    double squares = (double) width * height;
+    return (float) (0.2126 * linear(sum(colour[0], col, row, width, height) / squares) + 0.7152 * linear(sum(colour[1], col, row, width, height) / squares)
+        + 0.0722 * linear(sum(colour[2], col, row, width, height) / squares));
+  }
+
   /** 0 for a flat wall, 1 for leaves in the wind: small changes from pixel to pixel and large ones across the block. */
   float busy(int col, int row, int width, int height) {
     double squares = (double) width * height;
-    double mean = sum(tone, col, row, width, height) / squares;
-    double spread = Math.sqrt(Math.max(0, sum(toneSquared, col, row, width, height) / squares - mean * mean));
-    return (float) Math.min(1, 5 * sum(stir, col, row, width, height) / squares + 2.5 * spread);
+    double spread = 0;
+    for (int channel = 0; channel < 3; channel++) {
+      double mean = sum(colour[channel], col, row, width, height) / squares;
+      spread += Math.max(0, sum(colourSquared[channel], col, row, width, height) / squares - mean * mean);
+    }
+    return (float) Math.min(1, 5 * sum(stir, col, row, width, height) / squares + 2.5 * Math.sqrt(spread / 3));
   }
 
   /** The contrast in the worst square under the words. 1 when the ground is lighter here and darker there than the ink. */
@@ -244,6 +258,11 @@ final class Light {
     int green = ((pixel >> 8 & 255) * alpha + 255 * (255 - alpha)) / 255;
     int blue = ((pixel & 255) * alpha + 255 * (255 - alpha)) / 255;
     return 0xFF000000 | red << 16 | green << 8 | blue;
+  }
+
+  /** From one pixel to the next, 0 to 1. Counts colour too: orange lanterns on a blue sky can be just as light as the sky. */
+  private static float change(int one, int other) {
+    return (Math.abs((one >> 16 & 255) - (other >> 16 & 255)) + Math.abs((one >> 8 & 255) - (other >> 8 & 255)) + Math.abs((one & 255) - (other & 255))) / 765f;
   }
 
   private static float spread(float mean, float meanOfSquares) {

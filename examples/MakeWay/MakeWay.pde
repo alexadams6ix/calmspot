@@ -1,8 +1,8 @@
 /**
  * Make way
  *
- * A swarm of paper lanterns drifts through the picture and the words step aside. The day goes by behind them, so the
- * words change from white to black and back when they have to.
+ * The words want to stand in the middle. A swarm of paper lanterns drifts through the picture, and they step aside. The day
+ * goes by behind them, so they change from white to black and back when they have to.
  *
  * Move the mouse: the swarm follows it. Try to catch the words.
  */
@@ -13,7 +13,7 @@ Lantern[] swarm = new Lantern[90];
 
 void setup() {
   size(960, 540);
-  calm = new CalmSpot(this);
+  calm = new CalmSpot(this).near(width / 2, height / 2);
   for (int i = 0; i < swarm.length; i++) swarm[i] = new Lantern(i);
   textSize(64);
 }

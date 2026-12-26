@@ -13,6 +13,7 @@ public final class LightTest {
     picksTheInk();
     noticesFineTexture();
     noticesEdges();
+    noticesColour();
     survivesTooLargeBlocks();
     keepsOffAndComesNear();
     keepsItsInk();
@@ -37,6 +38,10 @@ public final class LightTest {
     check(ink(128) == 1, "black on middle grey: 5.3 against 3.9");
     Light.Place place = new Light(paint(90, 90, (x, y) -> grey(255)), 90, 90, 3).best(wish(5, 5, 30, 30));
     check(Math.abs(place.contrast() - 21) < 0.01, "21 to 1, " + place.contrast());
+    Light lamp = new Light(paint(90, 90, (x, y) -> grey(x < 12 && y < 12 ? 250 : 25)), 90, 90, 3);
+    check(lamp.look(wish(30, 30, 30, 30), 0, 0, -1).ink() == 0, "white in the dark, even when a lamp shines in");
+    Light hole = new Light(paint(90, 90, (x, y) -> grey(x < 12 && y < 12 ? 5 : 230)), 90, 90, 3);
+    check(hole.look(wish(30, 30, 30, 30), 0, 0, -1).ink() == 1, "black on a light wall, even with a hole in it");
     float red = Light.of(0xFFFF0000);
     check(Math.abs(Light.worst(red, 1, 1) - 3.998f) < 0.01, "red on white is 4.0, " + Light.worst(red, 1, 1));
   }
@@ -57,6 +62,16 @@ public final class LightTest {
     check(wall.best(wish(4, 2, 10, 10)).contrast() > 11, "a grey is, " + wall.best(wish(4, 2, 10, 10)).contrast());
     Light wire = new Light(paint(80, 80, (x, y) -> grey(y % 8 == 0 ? 90 : 20)), 80, 80, 8);
     check(wire.best(wish(4, 2, 10, 10)).contrast() > 10, "thin dim wires on a dark wall do no harm, " + wire.best(wish(4, 2, 10, 10)).contrast());
+  }
+
+  /** Orange and blue of the same light: a black and white photo would show a flat wall. */
+  private static void noticesColour() {
+    int orange = 0xFFFF8C3C;
+    int blue = 0xFF7DAAE6;
+    check(Math.abs(Light.of(orange) - Light.of(blue)) < 0.02f, "the same light: " + Light.of(orange) + " and " + Light.of(blue));
+    Light light = new Light(paint(300, 100, (x, y) -> x < 150 && (x / 15 + y / 15) % 2 == 0 ? orange : blue), 300, 100, 5);
+    check(light.busy(2, 2, 12, 6) > 0.5f, "patches of colour are busy, " + light.busy(2, 2, 12, 6));
+    check(light.best(wish(12, 6, 60, 20)).col() >= 30, "words go to the plain half");
   }
 
   private static void survivesTooLargeBlocks() {
