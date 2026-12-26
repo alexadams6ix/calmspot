@@ -81,7 +81,7 @@ It does not know what is in the picture. A calm cheek is as good as a calm sky t
 
 ## Tested
 
-Processing 4.5.8 on Linux (x64), macOS (Apple silicon) and Windows (x64), and Processing 4.0 and 4.3 on Linux. The default renderer everywhere, P2D on Linux and macOS. [The tests](https://github.com/alexadams6ix/calmspot/actions) install the download, run every example and check a sketch that reads its own canvas back. P3D and FX2D are not tested.
+Processing 4.5.8 on Linux (x64), macOS (Apple silicon) and Windows (x64), and Processing 4.0 and 4.3 on Linux. The default renderer everywhere, P2D only with 4.5.8 on Linux and macOS. [The tests](https://github.com/alexadams6ix/calmspot/actions) install the download, run every example and check a sketch that reads its own canvas back. P3D and FX2D are not tested.
 
 No other libraries needed. To build it yourself, run `./build.sh` with a JDK from 17 on.
 
