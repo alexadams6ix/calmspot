@@ -1,0 +1,251 @@
+package ai.imagera.calmspot;
+
+import java.util.List;
+
+/**
+ * A picture as a grid of squares: how light each square is and how much goes on in it. Pixels in, numbers out; nothing
+ * here knows of Processing. Contrast is counted as WCAG 2.2 counts it (success criterion 1.4.3).
+ */
+final class Light {
+  private static final float[] LINEAR = new float[256];
+
+  static {
+    for (int i = 0; i < 256; i++) LINEAR[i] = (float) linear(i / 255.0);
+  }
+
+  /** One place on the grid, in squares, and what words in the best colour would look like there. */
+  record Place(int col, int row, int ink, float contrast, float busy, float darkest, float lightest, float score) { }
+
+  /** What a search has to respect. All sizes in squares. */
+  record Wish(int width, int height, int left, int top, int right, int bottom, float[] inks, float needed,
+              List<int[]> shut, float aimCol, float aimRow, float pull) { }
+
+  final int side;
+  final int cols;
+  final int rows;
+  final float[] light;
+  private final float[] tones;
+  private final double[] tone;
+  private final double[] toneSquared;
+  private final double[] stir;
+
+  /**
+   * @param pixels ARGB, the way Processing holds them; see-through pixels count as lying on white
+   * @param side of one square, in pixels
+   */
+  Light(int[] pixels, int width, int height, int side) {
+    this.side = Math.max(1, side);
+    cols = Math.max(1, (width + this.side - 1) / this.side);
+    rows = Math.max(1, (height + this.side - 1) / this.side);
+    light = new float[cols * rows];
+    tones = new float[cols * rows];
+    float[] stirs = new float[cols * rows];
+    int[] count = new int[cols * rows];
+    float[] above = new float[width];
+    for (int y = 0; y < height; y++) {
+      int line = y / this.side * cols;
+      float before = 0;
+      for (int x = 0; x < width; x++) {
+        int pixel = pixels[y * width + x];
+        int alpha = pixel >>> 24;
+        int red = pixel >> 16 & 255;
+        int green = pixel >> 8 & 255;
+        int blue = pixel & 255;
+        if (alpha < 255) {
+          red = (red * alpha + 255 * (255 - alpha)) / 255;
+          green = (green * alpha + 255 * (255 - alpha)) / 255;
+          blue = (blue * alpha + 255 * (255 - alpha)) / 255;
+        }
+        int at = line + x / this.side;
+        float now = (0.2126f * red + 0.7152f * green + 0.0722f * blue) / 255f;
+        light[at] += 0.2126f * LINEAR[red] + 0.7152f * LINEAR[green] + 0.0722f * LINEAR[blue];
+        tones[at] += now;
+        if (x > 0) stirs[at] += Math.abs(now - before);
+        if (y > 0) stirs[at] += Math.abs(now - above[x]);
+        count[at]++;
+        before = now;
+        above[x] = now;
+      }
+    }
+    for (int at = 0; at < light.length; at++) {
+      if (count[at] == 0) continue;
+      light[at] /= count[at];
+      tones[at] /= count[at];
+      stirs[at] /= count[at];
+    }
+    tone = sums(tones, false);
+    toneSquared = sums(tones, true);
+    stir = sums(stirs, false);
+  }
+
+  /** The best place for a block, or null when every place is shut. */
+  Place best(Wish wish) {
+    int width = Math.min(wish.width, cols);
+    int height = Math.min(wish.height, rows);
+    float[] darkest = extremes(width, height, false);
+    float[] lightest = extremes(width, height, true);
+    Place best = null;
+    int lastCol = Math.min(wish.right, cols - width);
+    int lastRow = Math.min(wish.bottom, rows - height);
+    for (int row = Math.min(wish.top, lastRow); row <= lastRow; row++) {
+      for (int col = Math.min(wish.left, lastCol); col <= lastCol; col++) {
+        if (isShut(wish.shut, col, row, width, height)) continue;
+        int at = row * cols + col;
+        Place place = judge(wish, col, row, width, height, darkest[at], lightest[at], -1);
+        if (best == null || place.score > best.score) best = place;
+      }
+    }
+    return best;
+  }
+
+  /** What the words would look like in one given place. Keeps to the ink asked for as long as it can be read there. */
+  Place look(Wish wish, int col, int row, int keepInk) {
+    int width = Math.min(wish.width, cols);
+    int height = Math.min(wish.height, rows);
+    int left = Math.max(0, Math.min(col, cols - width));
+    int top = Math.max(0, Math.min(row, rows - height));
+    float darkest = 1;
+    float lightest = 0;
+    for (int y = top; y < top + height; y++) {
+      for (int x = left; x < left + width; x++) {
+        darkest = Math.min(darkest, light[y * cols + x]);
+        lightest = Math.max(lightest, light[y * cols + x]);
+      }
+    }
+    return judge(wish, left, top, width, height, darkest, lightest, keepInk);
+  }
+
+  private Place judge(Wish wish, int col, int row, int width, int height, float darkest, float lightest, int keepInk) {
+    int ink = 0;
+    float contrast = 0;
+    for (int i = 0; i < wish.inks.length; i++) {
+      float here = worst(wish.inks[i], darkest, lightest);
+      if (here > contrast) {
+        contrast = here;
+        ink = i;
+      }
+    }
+    if (keepInk >= 0 && keepInk < wish.inks.length) {
+      float kept = worst(wish.inks[keepInk], darkest, lightest);
+      if (kept >= wish.needed) {
+        contrast = kept;
+        ink = keepInk;
+      }
+    }
+    float busy = busy(col, row, width, height);
+    float score = (contrast >= wish.needed ? 1 : 0) + 0.5f * Math.min(contrast, 7) / 7 + 0.5f * (1 - busy);
+    if (wish.pull > 0) {
+      double away = Math.hypot(col + width / 2f - wish.aimCol, row + height / 2f - wish.aimRow) / Math.hypot(cols, rows);
+      score -= wish.pull * (float) away;
+    }
+    return new Place(col, row, ink, contrast, busy, darkest, lightest, score);
+  }
+
+  /** 0 for a flat wall, 1 for leaves in the wind: small changes from pixel to pixel and large ones across the block. */
+  float busy(int col, int row, int width, int height) {
+    double squares = (double) width * height;
+    double mean = sum(tone, col, row, width, height) / squares;
+    double spread = Math.sqrt(Math.max(0, sum(toneSquared, col, row, width, height) / squares - mean * mean));
+    return (float) Math.min(1, 5 * sum(stir, col, row, width, height) / squares + 2.5 * spread);
+  }
+
+  /** The contrast in the worst square under the words. 1 when the ground is lighter here and darker there than the ink. */
+  static float worst(float ink, float darkest, float lightest) {
+    if (ink >= lightest) return (ink + 0.05f) / (lightest + 0.05f);
+    if (ink <= darkest) return (darkest + 0.05f) / (ink + 0.05f);
+    return 1;
+  }
+
+  /**
+   * How strong a flat sheet of black (under light ink) or white (under dark ink) has to be: 0 not at all, 1 solid.
+   *
+   * <p>The sheet mixes with coded values, 0 to 255, while contrast is counted in linear light. For a black sheet the lightest
+   * square is the hardest when it is one even grey. For a white one it is the square with the lowest coded average. Both are
+   * limits: real pixels come out at or above the contrast asked for.</p>
+   */
+  float veil(Place place, Wish wish) {
+    if (place.contrast >= wish.needed) return 0;
+    float ink = wish.inks[place.ink];
+    double aim = wish.needed * 1.01;
+    if (isLight(ink)) {
+      double limit = (ink + 0.05) / aim - 0.05;
+      return limit <= 0 ? 1 : (float) clamp(1 - coded(limit) / coded(place.lightest) + 1 / 255.0);
+    }
+    double limit = aim * (ink + 0.05) - 0.05;
+    if (limit >= 1) return 1;
+    double lowest = 1;
+    for (int row = place.row; row < Math.min(rows, place.row + wish.height); row++) {
+      for (int col = place.col; col < Math.min(cols, place.col + wish.width); col++) lowest = Math.min(lowest, tones[row * cols + col]);
+    }
+    return (float) clamp((coded(limit) - lowest) / (1 - lowest) + 1 / 255.0);
+  }
+
+  static boolean isLight(float ink) {
+    return ink > 0.18f;
+  }
+
+  /** The light of one colour, 0 for black to 1 for white. */
+  static float of(int colour) {
+    return 0.2126f * LINEAR[colour >> 16 & 255] + 0.7152f * LINEAR[colour >> 8 & 255] + 0.0722f * LINEAR[colour & 255];
+  }
+
+  private static double linear(double coded) {
+    return coded <= 0.04045 ? coded / 12.92 : Math.pow((coded + 0.055) / 1.055, 2.4);
+  }
+
+  private static double coded(double linear) {
+    return linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+  }
+
+  private static double clamp(double share) {
+    return Math.max(0, Math.min(1, share));
+  }
+
+  private static boolean isShut(List<int[]> shut, int col, int row, int width, int height) {
+    for (int[] area : shut) {
+      if (col < area[2] && col + width > area[0] && row < area[3] && row + height > area[1]) return true;
+    }
+    return false;
+  }
+
+  private double[] sums(float[] values, boolean squared) {
+    double[] sums = new double[(cols + 1) * (rows + 1)];
+    for (int row = 0; row < rows; row++) {
+      double line = 0;
+      for (int col = 0; col < cols; col++) {
+        double value = values[row * cols + col];
+        line += squared ? value * value : value;
+        sums[(row + 1) * (cols + 1) + col + 1] = sums[row * (cols + 1) + col + 1] + line;
+      }
+    }
+    return sums;
+  }
+
+  private double sum(double[] sums, int col, int row, int width, int height) {
+    int wide = cols + 1;
+    return sums[(row + height) * wide + col + width] - sums[row * wide + col + width]
+        - sums[(row + height) * wide + col] + sums[row * wide + col];
+  }
+
+  /** The lightest or darkest square under a block, for every place of its top left corner at once. */
+  private float[] extremes(int width, int height, boolean lightest) {
+    float[] along = new float[light.length];
+    float[] result = new float[light.length];
+    int[] queue = new int[Math.max(cols, rows)];
+    for (int row = 0; row < rows; row++) slide(light, along, row * cols, 1, cols, width, lightest, queue);
+    for (int col = 0; col < cols; col++) slide(along, result, col, cols, rows, height, lightest, queue);
+    return result;
+  }
+
+  private static void slide(float[] from, float[] to, int start, int step, int length, int window, boolean lightest, int[] queue) {
+    int head = 0;
+    int tail = 0;
+    for (int i = 0; i < length; i++) {
+      float value = from[start + i * step];
+      while (tail > head && (lightest ? from[start + queue[tail - 1] * step] <= value : from[start + queue[tail - 1] * step] >= value)) tail--;
+      queue[tail++] = i;
+      if (queue[head] <= i - window) head++;
+      if (i >= window - 1) to[start + (i - window + 1) * step] = from[start + queue[head] * step];
+    }
+  }
+}

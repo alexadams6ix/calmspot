@@ -1,0 +1,33 @@
+#!/bin/bash
+# Installs build/CalmSpot.zip into a sketchbook and runs the test sketch and every example in a real Processing.
+# For GitHub's machines: tests/in-processing.sh <Processing program> <empty folder for pictures and copies>
+set -euo pipefail
+cd "$(dirname "$0")/.."
+program=$1
+work=$2
+mkdir -p "$work/shots" "$work/sketches"
+native() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
+export CALMSPOT_SHOTS="$(native "$work/shots")"
+screen=()
+if [ "$(uname)" = Linux ]; then screen=(xvfb-run -a -s "-screen 0 1280x800x24"); fi
+
+for book in "$HOME/sketchbook" "$HOME/Documents/Processing"; do
+  mkdir -p "$book/libraries"
+  rm -rf "$book/libraries/CalmSpot"
+  unzip -q build/CalmSpot.zip -d "$book/libraries"
+done
+
+run() { # folder, word that has to come
+  echo "== $(basename "$1") ${CALMSPOT_RENDERER:-}"
+  "${screen[@]+"${screen[@]}"}" "$program" cli --sketch="$(native "$1")" --run 2>&1 | tee "$work/log.txt"
+  grep -q "$2" "$work/log.txt"
+}
+
+run "$PWD/tests/SelfCheck" "ALL GOOD"
+CALMSPOT_RENDERER=P2D run "$PWD/tests/SelfCheck" "ALL GOOD"
+for example in Poster MakeWay CalmMap; do
+  cp -R "examples/$example" "$work/sketches/$example"
+  cp "tests/examples/$example.pde" "$work/sketches/$example/Stop.pde"
+  run "$work/sketches/$example" DONE
+done
+ls "$work/shots" | wc -l
