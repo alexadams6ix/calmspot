@@ -17,10 +17,11 @@ for book in "$HOME/sketchbook" "$HOME/Documents/Processing"; do
   if command -v unzip > /dev/null; then unzip -q build/CalmSpot.zip -d "$book/libraries"; else python -m zipfile -e build/CalmSpot.zip "$book/libraries"; fi
 done
 
+failed=0
 run() { # folder, word that has to come
   echo "== $(basename "$1") ${CALMSPOT_RENDERER:-}"
-  "${screen[@]+"${screen[@]}"}" "$program" cli --sketch="$(native "$1")" --run 2>&1 | tee "$work/log.txt"
-  grep -q "$2" "$work/log.txt"
+  "${screen[@]+"${screen[@]}"}" "$program" cli --sketch="$(native "$1")" --run 2>&1 | tee "$work/log.txt" || true
+  grep -q "$2" "$work/log.txt" || { echo "== MISSING: $2"; failed=1; }
 }
 
 run "$PWD/tests/SelfCheck" "ALL GOOD"
@@ -31,3 +32,4 @@ for example in Poster MakeWay CalmMap; do
   run "$work/sketches/$example" DONE
 done
 ls "$work/shots" | wc -l
+exit $failed

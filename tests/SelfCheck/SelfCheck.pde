@@ -79,8 +79,8 @@ void sheetIsEnough() {
   Spot spot = calm.find("Nowhere is calm");
   check(!spot.readable() && spot.veil > 0 && spot.veil < 255, "needs a sheet: " + spot + ", " + spot.veil);
   fill(spot.ground, spot.veil);
-  rect(spot.x, spot.y, spot.width, spot.height);
-  float after = calm.look(spot.x + 6, spot.y + 6, spot.width - 12, spot.height - 12).contrast;
+  rect(spot.x - 20, spot.y - 20, spot.width + 40, spot.height + 40);
+  float after = calm.look(spot.x, spot.y, spot.width, spot.height).contrast;
   check(after >= 4.5, "readable on its sheet: " + after);
 }
 
