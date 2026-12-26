@@ -52,7 +52,7 @@ public class CalmSpot {
    */
   public Spot find(String words) {
     PGraphics canvas = canvas();
-    return find(canvas, wide(canvas, words), tall(canvas, words), letter(canvas));
+    return find(canvas, wide(canvas, words), tall(canvas, words), letter(canvas), air(canvas));
   }
 
   /**
@@ -63,7 +63,7 @@ public class CalmSpot {
    * @return the place, the colour that reads best there, and how well it reads
    */
   public Spot find(float width, float height) {
-    return find(canvas(), width, height, height);
+    return find(canvas(), width, height, height, 0);
   }
 
   /**
@@ -75,7 +75,7 @@ public class CalmSpot {
    * @return the place, the colour that reads best there, and how well it reads
    */
   public Spot find(PImage picture, float width, float height) {
-    return find(picture, width, height, height);
+    return find(picture, width, height, height, 0);
   }
 
   /**
@@ -91,7 +91,7 @@ public class CalmSpot {
     PGraphics canvas = canvas();
     Light light = read(canvas, height);
     float unit = unit(canvas, light);
-    Light.Wish wish = wish(canvas, light, width, height);
+    Light.Wish wish = wish(canvas, light, width, height, 0);
     return spot(light, wish, light.look(wish, Math.round(x / unit), Math.round(y / unit), -1), x, y, width, height);
   }
 
@@ -132,28 +132,29 @@ public class CalmSpot {
     float height = tall(canvas, words);
     Light light = read(canvas, letter(canvas));
     float unit = unit(canvas, light);
-    Light.Wish wish = wish(canvas, light, width, height);
+    float air = air(canvas);
+    Light.Wish wish = wish(canvas, light, width, height, air);
     if (walking && Float.isNaN(aimX)) wish = near(wish, (nowX + width / 2) / unit, (nowY + height / 2) / unit);
     Light.Place best = light.best(wish);
     if (!walking) {
       if (best != null) {
-        goalX = left(best, unit, canvas, width);
-        goalY = top(best, unit, canvas, height);
+        goalX = left(best, unit, canvas, width, air);
+        goalY = top(best, unit, canvas, height, air);
       }
       nowX = goalX;
       nowY = goalY;
       walking = true;
     } else if (best != null) {
-      Light.Place goal = light.look(wish, Math.round(goalX / unit), Math.round(goalY / unit), -1);
+      Light.Place goal = light.look(wish, Math.round((goalX - air) / unit), Math.round((goalY - air) / unit), -1);
       if (best.score() > goal.score() + 0.1f) {
-        goalX = left(best, unit, canvas, width);
-        goalY = top(best, unit, canvas, height);
+        goalX = left(best, unit, canvas, width, air);
+        goalY = top(best, unit, canvas, height, air);
       }
     }
     float step = PApplet.constrain(pace, 0, 1);
     nowX += (goalX - nowX) * step;
     nowY += (goalY - nowY) * step;
-    Light.Place here = light.look(wish, Math.round(nowX / unit), Math.round(nowY / unit), nowInk);
+    Light.Place here = light.look(wish, Math.round((nowX - air) / unit), Math.round((nowY - air) / unit), nowInk);
     nowInk = here.ink();
     Spot spot = spot(light, wish, here, nowX, nowY, width, height);
     draw(words, spot);
@@ -245,7 +246,7 @@ public class CalmSpot {
   public PImage map(float width, float height) {
     PGraphics canvas = canvas();
     Light light = read(canvas, height);
-    Light.Wish wish = wish(canvas, light, width, height);
+    Light.Wish wish = wish(canvas, light, width, height, 0);
     PImage map = sketch.createImage(light.cols, light.rows, PConstants.ARGB);
     map.loadPixels();
     for (int row = 0; row < light.rows; row++) {
@@ -260,13 +261,13 @@ public class CalmSpot {
     return map;
   }
 
-  private Spot find(PImage picture, float width, float height, float letter) {
+  private Spot find(PImage picture, float width, float height, float letter, float air) {
     Light light = read(picture, letter);
-    Light.Wish wish = wish(picture, light, width, height);
+    Light.Wish wish = wish(picture, light, width, height, air);
     Light.Place best = light.best(wish);
     if (best == null) best = light.look(wish, 0, 0, -1);
     float unit = unit(picture, light);
-    return spot(light, wish, best, left(best, unit, picture, width), top(best, unit, picture, height), width, height);
+    return spot(light, wish, best, left(best, unit, picture, width, air), top(best, unit, picture, height, air), width, height);
   }
 
   private PGraphics canvas() {
@@ -286,19 +287,20 @@ public class CalmSpot {
     return (float) light.side / picture.pixelDensity;
   }
 
-  private Light.Wish wish(PImage picture, Light light, float width, float height) {
+  private Light.Wish wish(PImage picture, Light light, float width, float height, float air) {
     float unit = unit(picture, light);
-    float edge = margin >= 0 ? margin : Math.min(picture.width, picture.height) / 20f;
+    float edge = Math.max(0, (margin >= 0 ? margin : Math.min(picture.width, picture.height) / 20f) - air);
+    float wide = width + 2 * air;
+    float tall = height + 2 * air;
     float[] lights = new float[inks.length];
     for (int i = 0; i < inks.length; i++) lights[i] = Light.of(inks[i]);
     List<int[]> areas = new ArrayList<>();
     for (float[] area : shut) {
       areas.add(new int[] {(int) Math.floor(area[0] / unit), (int) Math.floor(area[1] / unit), (int) Math.ceil(area[2] / unit), (int) Math.ceil(area[3] / unit)});
     }
-    int left = (int) Math.ceil(edge / unit);
-    int top = left;
-    Light.Wish wish = new Light.Wish(Math.max(1, (int) Math.ceil(width / unit)), Math.max(1, (int) Math.ceil(height / unit)), left, top,
-        Math.max(0, (int) Math.floor((picture.width - edge - width) / unit)), Math.max(0, (int) Math.floor((picture.height - edge - height) / unit)),
+    int first = (int) Math.ceil(edge / unit);
+    Light.Wish wish = new Light.Wish(Math.max(1, (int) Math.ceil(wide / unit)), Math.max(1, (int) Math.ceil(tall / unit)), first, first,
+        Math.max(0, (int) Math.floor((picture.width - edge - wide) / unit)), Math.max(0, (int) Math.floor((picture.height - edge - tall) / unit)),
         lights, ENOUGH, areas, 0, 0, 0);
     return Float.isNaN(aimX) ? wish : near(wish, aimX / unit, aimY / unit);
   }
@@ -309,16 +311,16 @@ public class CalmSpot {
 
   private Spot spot(Light light, Light.Wish wish, Light.Place place, float x, float y, float width, float height) {
     return new Spot(x, y, width, height, inks[place.ink()], place.contrast(), place.busy(),
-        (float) Math.ceil(255 * light.veil(place, wish)), Light.isLight(wish.inks()[place.ink()]) ? 0xFF000000 : 0xFFFFFFFF);
+        light.veil(place, wish), Light.isLight(wish.inks()[place.ink()]) ? 0xFF000000 : 0xFFFFFFFF);
   }
 
   /** Words that are wider than the picture stand in its middle and hang over on both sides. */
-  private static float left(Light.Place place, float unit, PImage picture, float width) {
-    return width >= picture.width ? (picture.width - width) / 2 : Math.min(place.col() * unit, picture.width - width);
+  private static float left(Light.Place place, float unit, PImage picture, float width, float air) {
+    return width >= picture.width ? (picture.width - width) / 2 : Math.min(place.col() * unit + air, picture.width - width);
   }
 
-  private static float top(Light.Place place, float unit, PImage picture, float height) {
-    return height >= picture.height ? (picture.height - height) / 2 : Math.min(place.row() * unit, picture.height - height);
+  private static float top(Light.Place place, float unit, PImage picture, float height, float air) {
+    return height >= picture.height ? (picture.height - height) / 2 : Math.min(place.row() * unit + air, picture.height - height);
   }
 
   private static float wide(PGraphics canvas, String words) {
@@ -335,9 +337,14 @@ public class CalmSpot {
     return canvas.textAscent() + canvas.textDescent();
   }
 
+  /** Room around the words that has to be calm too. The ring of an Å and the sheet stand in it. */
+  private static float air(PGraphics canvas) {
+    return letter(canvas) / 5;
+  }
+
   private void draw(String words, Spot spot) {
     PGraphics canvas = canvas();
-    float air = letter(canvas) / 4;
+    float air = air(canvas);
     canvas.pushStyle();
     if (spot.veil > 0) {
       canvas.noStroke();

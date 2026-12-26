@@ -8,9 +8,12 @@ import java.util.List;
  */
 final class Light {
   private static final float[] LINEAR = new float[256];
+  /** Linear light, 0 to 4095, back to the coded value of the grey that is just as light. */
+  private static final float[] GREY = new float[4096];
 
   static {
     for (int i = 0; i < 256; i++) LINEAR[i] = (float) linear(i / 255.0);
+    for (int i = 0; i < 4096; i++) GREY[i] = (float) coded(i / 4095.0);
   }
 
   /** One place on the grid, in squares, and what words in the best colour would look like there. */
@@ -20,11 +23,18 @@ final class Light {
   record Wish(int width, int height, int left, int top, int right, int bottom, float[] inks, float needed,
               List<int[]> shut, float aimCol, float aimRow, float pull) { }
 
+  private final int[] pixels;
+  private final int width;
+  private final int height;
   final int side;
   final int cols;
   final int rows;
-  final float[] light;
-  private final float[] tones;
+  /**
+   * The light of a square, from its dark parts to its light ones: the average less and plus the spread of its pixels. The
+   * average alone would take an edge between black and white for a harmless grey.
+   */
+  private final float[] low;
+  private final float[] high;
   private final double[] tone;
   private final double[] toneSquared;
   private final double[] stir;
@@ -34,11 +44,17 @@ final class Light {
    * @param side of one square, in pixels
    */
   Light(int[] pixels, int width, int height, int side) {
+    this.pixels = pixels;
+    this.width = width;
+    this.height = height;
     this.side = Math.max(1, side);
     cols = Math.max(1, (width + this.side - 1) / this.side);
     rows = Math.max(1, (height + this.side - 1) / this.side);
-    light = new float[cols * rows];
-    tones = new float[cols * rows];
+    low = new float[cols * rows];
+    high = new float[cols * rows];
+    float[] tones = new float[cols * rows];
+    float[] greys = new float[cols * rows];
+    float[] greysSquared = new float[cols * rows];
     float[] stirs = new float[cols * rows];
     int[] count = new int[cols * rows];
     float[] above = new float[width];
@@ -46,19 +62,15 @@ final class Light {
       int line = y / this.side * cols;
       float before = 0;
       for (int x = 0; x < width; x++) {
-        int pixel = pixels[y * width + x];
-        int alpha = pixel >>> 24;
+        int pixel = onWhite(pixels[y * width + x]);
         int red = pixel >> 16 & 255;
         int green = pixel >> 8 & 255;
         int blue = pixel & 255;
-        if (alpha < 255) {
-          red = (red * alpha + 255 * (255 - alpha)) / 255;
-          green = (green * alpha + 255 * (255 - alpha)) / 255;
-          blue = (blue * alpha + 255 * (255 - alpha)) / 255;
-        }
         int at = line + x / this.side;
         float now = (0.2126f * red + 0.7152f * green + 0.0722f * blue) / 255f;
-        light[at] += 0.2126f * LINEAR[red] + 0.7152f * LINEAR[green] + 0.0722f * LINEAR[blue];
+        float grey = GREY[(int) ((0.2126f * LINEAR[red] + 0.7152f * LINEAR[green] + 0.0722f * LINEAR[blue]) * 4095 + 0.5f)];
+        greys[at] += grey;
+        greysSquared[at] += grey * grey;
         tones[at] += now;
         if (x > 0) stirs[at] += Math.abs(now - before);
         if (y > 0) stirs[at] += Math.abs(now - above[x]);
@@ -67,9 +79,11 @@ final class Light {
         above[x] = now;
       }
     }
-    for (int at = 0; at < light.length; at++) {
-      if (count[at] == 0) continue;
-      light[at] /= count[at];
+    for (int at = 0; at < count.length; at++) {
+      float grey = greys[at] / count[at];
+      float spread = spread(grey, greysSquared[at] / count[at]);
+      low[at] = (float) linear(Math.max(0, grey - spread));
+      high[at] = (float) linear(Math.min(1, grey + spread));
       tones[at] /= count[at];
       stirs[at] /= count[at];
     }
@@ -82,8 +96,8 @@ final class Light {
   Place best(Wish wish) {
     int width = Math.min(wish.width, cols);
     int height = Math.min(wish.height, rows);
-    float[] darkest = extremes(width, height, false);
-    float[] lightest = extremes(width, height, true);
+    float[] darkest = extremes(low, width, height, false);
+    float[] lightest = extremes(high, width, height, true);
     Place best = null;
     int lastCol = Math.min(wish.right, cols - width);
     int lastRow = Math.min(wish.bottom, rows - height);
@@ -108,8 +122,8 @@ final class Light {
     float lightest = 0;
     for (int y = top; y < top + height; y++) {
       for (int x = left; x < left + width; x++) {
-        darkest = Math.min(darkest, light[y * cols + x]);
-        lightest = Math.max(lightest, light[y * cols + x]);
+        darkest = Math.min(darkest, low[y * cols + x]);
+        lightest = Math.max(lightest, high[y * cols + x]);
       }
     }
     return judge(wish, left, top, width, height, darkest, lightest, keepInk);
@@ -157,27 +171,53 @@ final class Light {
   }
 
   /**
-   * How strong a flat sheet of black (under light ink) or white (under dark ink) has to be: 0 not at all, 1 solid.
-   *
-   * <p>The sheet mixes with coded values, 0 to 255, while contrast is counted in linear light. For a black sheet the lightest
-   * square is the hardest when it is one even grey. For a white one it is the square with the lowest coded average. Both are
-   * limits: real pixels come out at or above the contrast asked for.</p>
+   * How strong a flat sheet of black (under light ink) or white (under dark ink) has to be: 0 not at all, 255 solid. Tries it
+   * on the pixels of the place itself, eight times at most.
    */
-  float veil(Place place, Wish wish) {
+  int veil(Place place, Wish wish) {
     if (place.contrast >= wish.needed) return 0;
     float ink = wish.inks[place.ink];
-    double aim = wish.needed * 1.01;
-    if (isLight(ink)) {
-      double limit = (ink + 0.05) / aim - 0.05;
-      return limit <= 0 ? 1 : (float) clamp(1 - coded(limit) / coded(place.lightest) + 1 / 255.0);
+    // Rounding to whole colour values also moves the spread of a square a little. One percent covers it.
+    float aim = wish.needed * 1.01f;
+    int weak = 0;
+    int strong = 255;
+    while (strong - weak > 1) {
+      int middle = (weak + strong) / 2;
+      if (underSheet(place, wish, ink, middle) >= aim) strong = middle;
+      else weak = middle;
     }
-    double limit = aim * (ink + 0.05) - 0.05;
-    if (limit >= 1) return 1;
-    double lowest = 1;
+    return strong;
+  }
+
+  private float underSheet(Place place, Wish wish, float ink, int strength) {
+    boolean black = isLight(ink);
+    float[] mixed = new float[256];
+    for (int i = 0; i < 256; i++) {
+      // Renderers round in different ways. This takes the way that is worse for the words.
+      int value = black ? (i * (255 - strength) + 254) / 255 : (i * (255 - strength) + 255 * strength) / 255;
+      mixed[i] = LINEAR[value];
+    }
+    float worst = 21;
     for (int row = place.row; row < Math.min(rows, place.row + wish.height); row++) {
-      for (int col = place.col; col < Math.min(cols, place.col + wish.width); col++) lowest = Math.min(lowest, tones[row * cols + col]);
+      for (int col = place.col; col < Math.min(cols, place.col + wish.width); col++) {
+        float greys = 0;
+        float squared = 0;
+        int count = 0;
+        for (int y = row * side; y < Math.min(height, (row + 1) * side); y++) {
+          for (int x = col * side; x < Math.min(width, (col + 1) * side); x++) {
+            int pixel = onWhite(pixels[y * width + x]);
+            float grey = GREY[(int) ((0.2126f * mixed[pixel >> 16 & 255] + 0.7152f * mixed[pixel >> 8 & 255] + 0.0722f * mixed[pixel & 255]) * 4095 + 0.5f)];
+            greys += grey;
+            squared += grey * grey;
+            count++;
+          }
+        }
+        float grey = greys / count;
+        float spread = spread(grey, squared / count);
+        worst = Math.min(worst, worst(ink, (float) linear(Math.max(0, grey - spread)), (float) linear(Math.min(1, grey + spread))));
+      }
     }
-    return (float) clamp((coded(limit) - lowest) / (1 - lowest) + 1 / 255.0);
+    return worst;
   }
 
   static boolean isLight(float ink) {
@@ -195,6 +235,19 @@ final class Light {
 
   private static double coded(double linear) {
     return linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+  }
+
+  private static int onWhite(int pixel) {
+    int alpha = pixel >>> 24;
+    if (alpha == 255) return pixel;
+    int red = ((pixel >> 16 & 255) * alpha + 255 * (255 - alpha)) / 255;
+    int green = ((pixel >> 8 & 255) * alpha + 255 * (255 - alpha)) / 255;
+    int blue = ((pixel & 255) * alpha + 255 * (255 - alpha)) / 255;
+    return 0xFF000000 | red << 16 | green << 8 | blue;
+  }
+
+  private static float spread(float mean, float meanOfSquares) {
+    return (float) Math.sqrt(Math.max(0, meanOfSquares - mean * mean));
   }
 
   private static double clamp(double share) {
@@ -228,7 +281,7 @@ final class Light {
   }
 
   /** The lightest or darkest square under a block, for every place of its top left corner at once. */
-  private float[] extremes(int width, int height, boolean lightest) {
+  private float[] extremes(float[] light, int width, int height, boolean lightest) {
     float[] along = new float[light.length];
     float[] result = new float[light.length];
     int[] queue = new int[Math.max(cols, rows)];

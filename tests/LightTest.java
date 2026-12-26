@@ -12,6 +12,7 @@ public final class LightTest {
     goesToTheCalmSide();
     picksTheInk();
     noticesFineTexture();
+    noticesEdges();
     survivesTooLargeBlocks();
     keepsOffAndComesNear();
     keepsItsInk();
@@ -46,6 +47,16 @@ public final class LightTest {
     check(light.busy(2, 2, 10, 5) > 0.9f, "a chessboard of single pixels is busy, " + light.busy(2, 2, 10, 5));
     check(light.busy(40, 2, 10, 5) < 0.01f, "a flat wall is not, " + light.busy(40, 2, 10, 5));
     check(light.best(wish(10, 5, 60, 20)).col() >= 30, "words go to the wall");
+  }
+
+  /** Half black, half white in every square: grey on average, and no ink can be read on both halves. */
+  private static void noticesEdges() {
+    Light stripes = new Light(paint(80, 80, (x, y) -> grey(x % 8 < 4 ? 0 : 255)), 80, 80, 8);
+    check(stripes.best(wish(4, 2, 10, 10)).contrast() < 1.1f, "stripes are not a grey, " + stripes.best(wish(4, 2, 10, 10)).contrast());
+    Light wall = new Light(paint(80, 80, (x, y) -> grey(188)), 80, 80, 8);
+    check(wall.best(wish(4, 2, 10, 10)).contrast() > 11, "a grey is, " + wall.best(wish(4, 2, 10, 10)).contrast());
+    Light wire = new Light(paint(80, 80, (x, y) -> grey(y % 8 == 0 ? 90 : 20)), 80, 80, 8);
+    check(wire.best(wish(4, 2, 10, 10)).contrast() > 10, "thin dim wires on a dark wall do no harm, " + wire.best(wish(4, 2, 10, 10)).contrast());
   }
 
   private static void survivesTooLargeBlocks() {
@@ -104,7 +115,7 @@ public final class LightTest {
     double extra = 0;
     int sheets = 0;
     int[] colours = {0xFFFFFFFF, 0xFF000000, 0xFFFFE08A, 0xFF1B2A6B};
-    for (int round = 0; round < 6000; round++) {
+    for (int round = 0; round < 20000; round++) {
       int base = random.nextInt(256);
       int spread = random.nextInt(256);
       int grain = 1 + random.nextInt(4);
@@ -114,7 +125,7 @@ public final class LightTest {
       int colour = colours[round % colours.length];
       Light.Wish wish = new Light.Wish(before.cols, before.rows, 0, 0, 0, 0, new float[] {Light.of(colour)}, 4.5f, List.of(), 0, 0, 0);
       Light.Place place = before.look(wish, 0, 0, -1);
-      int veil = (int) Math.ceil(255 * before.veil(place, wish));
+      int veil = before.veil(place, wish);
       check(place.contrast() < 4.5f || veil == 0, "no sheet where none is needed");
       if (veil == 0) continue;
       float contrast = covered(pixels, veil, colour);

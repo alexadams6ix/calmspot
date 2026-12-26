@@ -14,7 +14,7 @@ if [ "$(uname)" = Linux ]; then screen=(xvfb-run -a -s "-screen 0 1280x800x24");
 for book in "$HOME/sketchbook" "$HOME/Documents/Processing"; do
   mkdir -p "$book/libraries"
   rm -rf "$book/libraries/CalmSpot"
-  unzip -q build/CalmSpot.zip -d "$book/libraries"
+  if command -v unzip > /dev/null; then unzip -q build/CalmSpot.zip -d "$book/libraries"; else python -m zipfile -e build/CalmSpot.zip "$book/libraries"; fi
 done
 
 run() { # folder, word that has to come

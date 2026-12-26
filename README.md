@@ -69,7 +69,7 @@ The full reference is in the download, in the folder `reference`.
 
 ## How it decides
 
-The canvas is cut into squares, about a third of a letter high. For each square the library knows the average light and how much changes from pixel to pixel. A place counts by the worst square under the words, because one bright cloud behind one letter is enough to lose the word. Among the places that can be read, the calmest wins.
+The canvas is cut into squares, about a third of a letter high. For each square the library knows how light it is, how far its pixels stray from that, and how much changes from one pixel to the next. A place counts by the worst square under and right around the words, because one bright cloud behind one letter is enough to lose the word. Among the places that can be read, the calmest wins.
 
 A picture of 1920 x 1080 pixels takes about 10 ms on a laptop, so there is time for it in every frame.
 

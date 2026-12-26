@@ -65,8 +65,9 @@ void wordsFitTheirSpot(String words, float size) {
     }
   }
   check(right > left && bottom > top, "something was drawn: " + words);
+  float air = (textAscent() + textDescent()) / 5;
   check(left >= spot.x - 3 && right <= spot.x + spot.width + 3, "as wide as said: " + left + " to " + right + " in " + spot);
-  check(top >= spot.y - 3 && bottom <= spot.y + spot.height + 3, "as high as said: " + top + " to " + bottom + " in " + spot);
+  check(top >= spot.y - air && bottom <= spot.y + spot.height + air, "as high as said, and what sticks out stands in the air: " + top + " to " + bottom + " in " + spot);
   check(right - left > spot.width * 0.8, "not wider than needed: " + left + " to " + right + " in " + spot);
   check(spot.ink == color(0), "black on paper: " + spot);
 }

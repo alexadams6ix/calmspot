@@ -50,7 +50,7 @@ jobs:
         run: |
           curl -sSfL -o "$RUNNER_TEMP/processing.zip" "https://github.com/processing/processing4/releases/download/processing-${{ matrix.revision }}-${{ matrix.version }}/processing-${{ matrix.version }}-${{ matrix.file }}.zip"
           mkdir "$RUNNER_TEMP/processing"
-          unzip -q "$RUNNER_TEMP/processing.zip" -d "$RUNNER_TEMP/processing"
+          if command -v unzip > /dev/null; then unzip -q "$RUNNER_TEMP/processing.zip" -d "$RUNNER_TEMP/processing"; else python -m zipfile -e "$RUNNER_TEMP/processing.zip" "$RUNNER_TEMP/processing"; fi
           find "$RUNNER_TEMP/processing" -maxdepth 4 \( -name Processing -o -name Processing.exe \) -print
       - name: Run it
         run: |
